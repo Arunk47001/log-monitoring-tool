@@ -1,0 +1,160 @@
+name: log-monitoring-tool
+
+services:
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: loki
+    command: -config.file=/etc/loki/loki-config.yaml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://localhost:3100/ready | grep -q ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  promtail:
+    image: grafana/promtail:3.4.2
+    container_name: promtail
+    command: -config.file=/etc/promtail/promtail-config.yaml
+    ports:
+      - "9080:9080"
+    volumes:
+      - ./promtail/promtail-config.yaml:/etc/promtail/promtail-config.yaml:ro
+      - simulated-logs:/var/log/simulated
+      - promtail-positions:/tmp/positions
+    depends_on:
+      loki:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=48h
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  metrics-exporter:
+    build: ./simulator
+    image: log-monitoring-tool/simulator:latest
+    container_name: metrics-exporter
+    command: ["python", "metrics_exporter.py"]
+    environment:
+      METRICS_PORT: "9105"
+      METRICS_INTERVAL_SECONDS: "10"
+      # Chance per minute that a stream/instance enters an anomaly window.
+      ANOMALY_PER_MINUTE: "0.05"
+    ports:
+      - "9105:9105"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:9105/metrics')"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  log-generator:
+    build: ./simulator
+    image: log-monitoring-tool/simulator:latest
+    container_name: log-generator
+    command: ["python", "log_generator.py"]
+    environment:
+      LOG_DIR: /var/log/simulated
+      LOG_INTERVAL_SECONDS: "2"
+      # Chance per minute that a stream/instance enters an anomaly window.
+      ANOMALY_PER_MINUTE: "0.05"
+      # Set MODE=burst to backfill BURST_MINUTES of logs and exit.
+      MODE: continuous
+    volumes:
+      - simulated-logs:/var/log/simulated
+    depends_on:
+      - promtail
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # Override via .env before exposing Grafana publicly — see README "Sharing a live demo".
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Viewers get read-only dashboards without logging in, which is what makes
+      # a shared demo link usable. Set to "false" to require a login.
+      GF_AUTH_ANONYMOUS_ENABLED: ${GRAFANA_ANONYMOUS:-true}
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Hides the login form in the UI. NOTE: on its own this does NOT block
+      # API logins — HTTP basic auth still works. Set GRAFANA_BASIC_AUTH=false
+      # as well to remove every credential path.
+      GF_AUTH_DISABLE_LOGIN_FORM: ${GRAFANA_DISABLE_LOGIN:-false}
+      GF_AUTH_BASIC_ENABLED: ${GRAFANA_BASIC_AUTH:-true}
+      GF_USERS_DEFAULT_THEME: dark
+      GF_LOG_LEVEL: warn
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    restart: unless-stopped
+
+  # --------------------------------------------------------------------------
+  # Optional: expose Grafana on a public HTTPS URL for a live demo.
+  # Not started by default — both services sit behind the "demo" profile.
+  #
+  #   docker compose --profile demo up -d       (then: scripts/demo-url.ps1)
+  #
+  # Only Grafana is tunnelled; Prometheus and Loki stay on the internal network.
+  # --------------------------------------------------------------------------
+
+  # Quick tunnel: no Cloudflare account needed, random *.trycloudflare.com URL
+  # that changes every restart. Good for an ad-hoc screen share.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    profiles: ["demo"]
+    command: tunnel --no-autoupdate --url http://grafana:3000
+    depends_on:
+      - grafana
+    restart: unless-stopped
+
+  # Named tunnel: stable URL on your own domain. Requires a Cloudflare account —
+  # create the tunnel in the Zero Trust dashboard, point it at http://grafana:3000,
+  # and put the token in .env as CLOUDFLARE_TUNNEL_TOKEN.
+  cloudflared-named:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared-named
+    profiles: ["demo-named"]
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - grafana
+    restart: unless-stopped
+
+volumes:
+  simulated-logs:
+  promtail-positions:
+  loki-data:
+  prometheus-data:
+  grafana-data:

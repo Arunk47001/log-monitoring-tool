@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local secrets and overrides — .env.example is the tracked template
+.env
+
+# Local scratch output from running the simulator outside Docker
+logs/
+*.log

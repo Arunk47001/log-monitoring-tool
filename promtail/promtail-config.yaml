@@ -1,0 +1,39 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+  log_level: warn
+
+positions:
+  filename: /tmp/positions/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: simulated_logs
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: simulated_logs
+          __path__: /var/log/simulated/*.log
+    pipeline_stages:
+      # The generator writes one JSON object per line; labels come from the
+      # body so a single glob covers all 18 streams.
+      - json:
+          expressions:
+            timestamp: timestamp
+            project: project
+            site: site
+            service: service
+            level: level
+      - timestamp:
+          source: timestamp
+          format: RFC3339Nano
+      # Deliberately low cardinality: request_id / job_id / instance_id stay in
+      # the line body and are queried with `| json` at read time.
+      - labels:
+          project:
+          site:
+          service:
+          level:

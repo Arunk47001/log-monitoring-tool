@@ -1,0 +1,37 @@
+groups:
+  - name: simulated-resource-alerts
+    rules:
+      - alert: HighCpuUsage
+        expr: simulated_cpu_usage_percent > 85
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU on {{ $labels.instance_id }}"
+          description: >-
+            {{ $labels.project }}/{{ $labels.site }}/{{ $labels.service }}
+            instance {{ $labels.instance_id }} has been above 85% CPU for 2
+            minutes (currently {{ printf "%.1f" $value }}%).
+
+      - alert: HighMemoryUsage
+        expr: simulated_memory_usage_percent > 90
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High memory on {{ $labels.instance_id }}"
+          description: >-
+            {{ $labels.project }}/{{ $labels.site }}/{{ $labels.service }}
+            instance {{ $labels.instance_id }} has been above 90% of its memory
+            limit for 2 minutes (currently {{ printf "%.1f" $value }}%).
+
+  - name: simulation-health
+    rules:
+      - alert: SimulatorDown
+        expr: up{job="simulated-workloads"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Metrics exporter is not being scraped"
+          description: "Prometheus cannot scrape the simulated workload exporter."

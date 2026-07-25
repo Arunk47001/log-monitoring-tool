@@ -1,0 +1,2 @@
+# Intentionally empty — present only so Grafana does not log a missing-directory
+# error for the plugins provisioning path.

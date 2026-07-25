@@ -1,0 +1,134 @@
+apiVersion: 1
+
+# Stretch goal from docs/usecase.md section 11: a Loki-backed alert on ERROR
+# log rate. CPU/memory thresholds are handled by Prometheus rules instead
+# (see prometheus/rules/alerts.yml).
+groups:
+  - orgId: 1
+    name: simulated-log-alerts
+    folder: Simulated Observability
+    interval: 1m
+    rules:
+      - uid: sim-error-rate-spike
+        title: ERROR log rate spike
+        condition: C
+        for: 2m
+        isPaused: false
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          source: loki
+        annotations:
+          summary: "ERROR log rate is elevated"
+          description: >-
+            Simulated streams are producing more than 3 ERROR lines per second
+            over a 5 minute window.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: loki
+            model:
+              refId: A
+              datasource:
+                type: loki
+                uid: loki
+              expr: 'sum(rate({job="simulated_logs", level="ERROR"}[5m]))'
+              queryType: range
+              intervalMs: 60000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [3]
+
+      - uid: sim-error-rate-spike-per-stream
+        title: ERROR log rate spike on a single stream
+        condition: C
+        for: 2m
+        isPaused: false
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          source: loki
+        annotations:
+          summary: "ERROR spike on {{ $labels.project }}/{{ $labels.site }}/{{ $labels.service }}"
+          description: >-
+            This stream has exceeded 1 ERROR line per second over a 5 minute
+            window, which usually means an injected anomaly window is active.
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: loki
+            model:
+              refId: A
+              datasource:
+                type: loki
+                uid: loki
+              expr: 'sum by (project, site, service) (rate({job="simulated_logs", level="ERROR"}[5m]))'
+              queryType: range
+              intervalMs: 60000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+          - refId: C
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [1]

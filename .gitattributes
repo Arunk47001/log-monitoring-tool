@@ -1,0 +1,7 @@
+# Normalise line endings. Everything in this repo is consumed by Linux
+# containers or by bash, so LF is checked out even on Windows — a CRLF
+# scripts/demo-url.sh fails with "\r: command not found".
+* text=auto eol=lf
+
+# PowerShell is the exception; it belongs to Windows.
+*.ps1 text eol=crlf
